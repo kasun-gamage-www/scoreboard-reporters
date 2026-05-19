@@ -1,0 +1,13 @@
+{
+  "name": "cricheros-scrapper",
+  "version": "1.0.0",
+  "description": "Simple CricHeroes match schedule scraper",
+  "type": "module",
+  "scripts": {
+    "scrape": "node src/scrape-cricheroes.js",
+    "scrape:headed": "node src/scrape-cricheroes.js --headed --browser chrome"
+  },
+  "dependencies": {
+    "playwright": "^1.52.0"
+  }
+}

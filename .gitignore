@@ -1,0 +1,12 @@
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+*.log
+.env
+.env.*
+coverage/
+dist/
+.cricheroes-browser-profile/
+extracted-articles/
+scraped-match-schedule.csv

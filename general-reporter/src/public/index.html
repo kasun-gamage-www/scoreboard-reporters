@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>UAE Sports News</title>
+  <script>
+    const savedTheme = localStorage.getItem('theme');
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    document.documentElement.dataset.theme = savedTheme || (prefersDark ? 'dark' : 'light');
+  </script>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">General Reporter</p>
+        <h1>UAE Sports News</h1>
+        <p class="subtitle">Stories from the configured RSS feeds, filtered by scraping time.</p>
+      </div>
+      <div class="actions">
+        <button id="theme-toggle" class="secondary-button theme-toggle" type="button" aria-pressed="false">Dark</button>
+        <button id="refresh" class="primary-button" type="button" title="Refresh news">Refresh</button>
+        <span id="status" class="status" role="status"></span>
+      </div>
+    </header>
+
+    <nav class="tabs" aria-label="Reporter workflow">
+      <button class="tab is-active" type="button" data-tab="scrape" aria-controls="scrape-panel" aria-selected="true">Scrape</button>
+      <button class="tab" type="button" data-tab="analyze" aria-controls="analyze-panel" aria-selected="false">Analyze</button>
+      <button class="tab" type="button" data-tab="edit" aria-controls="edit-panel" aria-selected="false">Edit</button>
+      <button class="tab" type="button" data-tab="publish" aria-controls="publish-panel" aria-selected="false">Publish</button>
+    </nav>
+
+    <section id="scrape-panel" class="tab-panel is-active" data-panel="scrape">
+      <section class="toolbar" aria-label="Feed configuration">
+        <div class="time-row">
+          <div>
+            <label for="lookback-amount">Scraping time</label>
+            <input id="lookback-amount" type="number" min="1" step="1" value="24">
+          </div>
+          <div>
+            <label for="lookback-unit">Unit</label>
+            <select id="lookback-unit">
+              <option value="hours" selected>Hours</option>
+              <option value="days">Days</option>
+              <option value="weeks">Weeks</option>
+            </select>
+          </div>
+        </div>
+        <label for="feeds">RSS feeds</label>
+        <div class="feed-row">
+          <textarea id="feeds" spellcheck="false" placeholder="Leave blank to use the default feeds"></textarea>
+          <button id="clear-feeds" class="secondary-button" type="button">Clear</button>
+        </div>
+        <p class="hint">Optional comma-separated feed URLs for this request.</p>
+      </section>
+
+      <section id="summary" class="summary" aria-live="polite"></section>
+      <section id="messages" class="messages" aria-live="polite"></section>
+      <section id="stories" class="stories"></section>
+    </section>
+
+    <section id="analyze-panel" class="tab-panel" data-panel="analyze" hidden>
+      <section class="analyze-workspace" aria-label="Extracted articles">
+        <div class="article-sidebar">
+          <div class="article-sidebar-header">
+            <div>
+              <h2>Extracted Articles</h2>
+              <p id="article-count" class="hint">Loading extracted article text.</p>
+            </div>
+            <button id="refresh-articles" class="secondary-button icon-button" type="button" title="Refresh extracted articles" aria-label="Refresh extracted articles">Refresh</button>
+          </div>
+          <div class="merge-controls">
+            <input id="merge-title" type="text" placeholder="Merged article title">
+            <button id="merge-articles" class="primary-button" type="button" disabled>Merge Selected</button>
+          </div>
+          <p id="merge-status" class="extract-status" role="status"></p>
+          <div id="article-list" class="article-list"></div>
+        </div>
+        <div class="document-viewer">
+          <button id="open-editor" class="secondary-button open-editor-button" type="button" disabled>Open in Editor</button>
+          <div id="article-preview" class="article-preview"></div>
+        </div>
+      </section>
+    </section>
+
+    <section id="edit-panel" class="tab-panel" data-panel="edit" hidden>
+      <section class="editor-shell" aria-label="Markdown editor">
+        <div class="editor-header">
+          <div>
+            <h2>Edit Article</h2>
+            <p id="editor-file" class="hint">Choose one article in Analyze, then open it here.</p>
+          </div>
+          <div class="editor-actions">
+            <button id="save-draft" class="secondary-button" type="button" disabled>Save Draft</button>
+            <button id="save-editor" class="primary-button" type="button" disabled>Save</button>
+            <span id="editor-status" class="status" role="status"></span>
+          </div>
+        </div>
+        <label for="editor-title">Title</label>
+        <input id="editor-title" type="text" placeholder="Article title" disabled>
+        <div class="markdown-toolbar" aria-label="Markdown formatting">
+          <button type="button" data-md="heading" title="Heading">H2</button>
+          <button type="button" data-md="bold" title="Bold">B</button>
+          <button type="button" data-md="italic" title="Italic">I</button>
+          <button type="button" data-md="quote" title="Quote">Quote</button>
+          <button type="button" data-md="bullet" title="Bulleted list">List</button>
+          <button type="button" data-md="number" title="Numbered list">1.</button>
+          <button type="button" data-md="link" title="Link">Link</button>
+          <button type="button" data-md="clear" title="Clear formatting">Clear</button>
+        </div>
+        <div class="editor-grid">
+          <textarea id="markdown-editor" spellcheck="true" placeholder="Open an article to edit its text." disabled></textarea>
+        </div>
+      </section>
+    </section>
+
+    <section id="publish-panel" class="tab-panel" data-panel="publish" hidden>
+      <section class="publish-shell" aria-label="Publish article">
+        <div class="editor-header">
+          <div>
+            <h2>Publish Article</h2>
+            <p id="publish-file" class="hint">Open an article in Edit before preparing it for publishing.</p>
+          </div>
+          <div class="editor-actions">
+            <button id="publish-article" class="primary-button" type="button" disabled>Publish</button>
+            <span id="publish-status" class="status" role="status"></span>
+          </div>
+        </div>
+        <div class="publish-grid">
+          <div>
+            <label for="publish-title">Title</label>
+            <input id="publish-title" type="text" placeholder="Article title" disabled>
+          </div>
+          <div>
+            <label for="publish-sport">Sport</label>
+            <select id="publish-sport" disabled>
+              <option value="">Select sport</option>
+              <option value="football">Football</option>
+              <option value="cricket">Cricket</option>
+              <option value="basketball">Basketball</option>
+              <option value="tennis">Tennis</option>
+              <option value="motorsport">Motorsport</option>
+              <option value="golf">Golf</option>
+              <option value="horse-racing">Horse racing</option>
+              <option value="combat-sports">Combat sports</option>
+              <option value="multi-sport">Multi-sport</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+          <div>
+            <label for="publish-tags">Tags</label>
+            <input id="publish-tags" type="text" placeholder="UAE, league, club" disabled>
+          </div>
+          <div>
+            <label for="publish-date">Publish date and time</label>
+            <input id="publish-date" type="datetime-local" disabled>
+          </div>
+        </div>
+      </section>
+    </section>
+  </main>
+
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

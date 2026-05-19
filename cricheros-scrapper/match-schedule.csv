@@ -1,0 +1,3 @@
+homeTeamName,awayTeamName,sport,matchType,scheduledAt,venue,status,notes
+Team Alpha,Team Beta,CRICKET,LEAGUE,2026-06-01 14:00,Oval Stadium,SCHEDULED,
+Team Gamma,Team Delta,SOCCER,KNOCKOUT,2026-06-15 18:30,National Ground,SCHEDULED,Round 1

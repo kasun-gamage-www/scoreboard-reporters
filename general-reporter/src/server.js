@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { extractArticle, listExtractedArticles, mergeExtractedArticles, saveEditedDraft, updateExtractedArticle } from './extractor.js';
 import { getFeeds, parseLookback, scrapeNews } from './scraper.js';
+import { publishArticle } from './scoreboard.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MAX_PORT_ATTEMPTS = 100;
@@ -152,28 +153,11 @@ async function handleArticleDraftApi(request, response) {
 
 async function handleArticlePublishApi(request, response) {
   try {
-    const publishUrl = validatePublishUrl(process.env.PUBLISH_URL);
-    const payload = normalizePublishPayload(await readJson(request));
-    const publishResponse = await fetch(publishUrl, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify(payload)
-    });
-    const responseText = await publishResponse.text();
-    const responsePayload = parseJsonResponse(responseText);
-
-    if (!publishResponse.ok) {
-      const detail = responsePayload?.error || responsePayload?.message || responseText || publishResponse.statusText;
-      throw new Error(`Publish request failed: HTTP ${publishResponse.status} ${detail}`);
-    }
-
-    sendJson(response, {
-      ok: true,
-      status: publishResponse.status,
-      response: responsePayload ?? responseText
-    });
+    const payload = await readJson(request);
+    // Publishes through the scoreboard-server Articles API (no direct DB write),
+    // exactly like the admin app. Auth + payload shaping live in scoreboard.js.
+    const article = await publishArticle(payload);
+    sendJson(response, { ok: true, article });
   } catch (error) {
     sendJson(response, { error: error.message }, 400);
   }
@@ -206,69 +190,6 @@ function sendJson(response, payload, status = 200) {
     'Cache-Control': 'no-store'
   });
   response.end(JSON.stringify(payload));
-}
-
-function normalizePublishPayload(payload) {
-  const title = String(payload.title || '').trim();
-  const content = String(payload.content || '').trim();
-  const tags = Array.isArray(payload.tags)
-    ? payload.tags.map((tag) => String(tag).trim()).filter(Boolean)
-    : String(payload.tags || '').split(',').map((tag) => tag.trim()).filter(Boolean);
-
-  if (!title) {
-    throw new Error('Publish title is required.');
-  }
-
-  if (!content) {
-    throw new Error('Article text is required before publishing.');
-  }
-
-  const publishAt = payload.publishAt ? new Date(payload.publishAt) : null;
-
-  if (publishAt && Number.isNaN(publishAt.getTime())) {
-    throw new Error('Publish date must be valid.');
-  }
-
-  return {
-    fileName: String(payload.fileName || '').trim(),
-    title,
-    content,
-    sport: String(payload.sport || '').trim(),
-    tags,
-    publishAt: publishAt ? publishAt.toISOString() : ''
-  };
-}
-
-function validatePublishUrl(value) {
-  if (!value) {
-    throw new Error('Set PUBLISH_URL before publishing.');
-  }
-
-  let parsed;
-
-  try {
-    parsed = new URL(value);
-  } catch {
-    throw new Error('PUBLISH_URL must be a valid URL.');
-  }
-
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
-    throw new Error('PUBLISH_URL must use http or https.');
-  }
-
-  return parsed.toString();
-}
-
-function parseJsonResponse(value) {
-  if (!value) {
-    return null;
-  }
-
-  try {
-    return JSON.parse(value);
-  } catch {
-    return null;
-  }
 }
 
 async function serveStatic(response, requestPath) {

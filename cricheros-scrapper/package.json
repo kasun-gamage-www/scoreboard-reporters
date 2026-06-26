@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "scrape": "node src/scrape-cricheroes.js",
-    "scrape:headed": "node src/scrape-cricheroes.js --headed --browser chrome"
+    "scrape:headed": "node src/scrape-cricheroes.js --headed --browser chrome",
+    "scrape:publish": "node src/scrape-cricheroes.js --publish"
   },
   "dependencies": {
     "playwright": "^1.52.0"

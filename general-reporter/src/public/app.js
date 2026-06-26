@@ -25,9 +25,11 @@ const editorStatusNode = document.querySelector('#editor-status');
 const markdownToolbarNode = document.querySelector('.markdown-toolbar');
 const publishFileNode = document.querySelector('#publish-file');
 const publishTitleNode = document.querySelector('#publish-title');
-const publishTagsNode = document.querySelector('#publish-tags');
+const publishAuthorNode = document.querySelector('#publish-author');
 const publishSportNode = document.querySelector('#publish-sport');
-const publishDateNode = document.querySelector('#publish-date');
+const publishCategoryNode = document.querySelector('#publish-category');
+const publishStatusSelectNode = document.querySelector('#publish-status-select');
+const publishSummaryNode = document.querySelector('#publish-summary');
 const publishArticleButton = document.querySelector('#publish-article');
 const publishStatusNode = document.querySelector('#publish-status');
 const tabButtons = [...document.querySelectorAll('.tab')];
@@ -64,7 +66,7 @@ publishTitleNode.addEventListener('input', () => {
   publishStatusNode.textContent = '';
   syncEditableTitle(publishTitleNode, editorTitleNode);
 });
-[publishTagsNode, publishSportNode, publishDateNode].forEach((node) => {
+[publishAuthorNode, publishSportNode, publishCategoryNode, publishStatusSelectNode, publishSummaryNode].forEach((node) => {
   node.addEventListener('input', () => {
     publishStatusNode.textContent = '';
   });
@@ -83,7 +85,6 @@ tabButtons.forEach((button) => {
   button.addEventListener('click', () => showTab(button.dataset.tab));
 });
 
-initializePublishDatePicker();
 syncThemeToggle();
 loadNews();
 
@@ -434,17 +435,20 @@ function openSelectedArticleInEditor() {
   activeEditorFileName = article.fileName;
   editorTitleNode.value = article.title || '';
   publishTitleNode.value = article.title || '';
-  publishTagsNode.value = '';
   publishSportNode.value = '';
-  publishDateNode.value = formatDateTimeLocal(new Date());
+  publishCategoryNode.value = 'NEWS';
+  publishStatusSelectNode.value = 'PUBLISHED';
+  publishSummaryNode.value = '';
   markdownEditorNode.value = article.content || '';
   editorFileNode.textContent = article.fileName;
   publishFileNode.textContent = article.fileName;
   editorTitleNode.disabled = false;
   publishTitleNode.disabled = false;
-  publishTagsNode.disabled = false;
+  publishAuthorNode.disabled = false;
   publishSportNode.disabled = false;
-  publishDateNode.disabled = false;
+  publishCategoryNode.disabled = false;
+  publishStatusSelectNode.disabled = false;
+  publishSummaryNode.disabled = false;
   publishArticleButton.disabled = false;
   markdownEditorNode.disabled = false;
   saveDraftButton.disabled = false;
@@ -453,10 +457,6 @@ function openSelectedArticleInEditor() {
   publishStatusNode.textContent = '';
   showTab('edit');
   markdownEditorNode.focus();
-}
-
-function initializePublishDatePicker() {
-  publishDateNode.min = formatDateTimeLocal(new Date());
 }
 
 async function saveEditedArticle() {
@@ -553,12 +553,13 @@ async function publishArticle() {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({
-        fileName: activeEditorFileName,
         title: publishTitleNode.value,
+        author: publishAuthorNode.value,
         content: markdownEditorNode.value,
         sport: publishSportNode.value,
-        tags: publishTagsNode.value,
-        publishAt: publishDateNode.value
+        category: publishCategoryNode.value,
+        status: publishStatusSelectNode.value,
+        summary: publishSummaryNode.value
       })
     });
     const payload = await response.json();
@@ -584,12 +585,6 @@ function syncEditableTitle(sourceNode, targetNode) {
   isSyncingTitle = true;
   targetNode.value = sourceNode.value;
   isSyncingTitle = false;
-}
-
-function formatDateTimeLocal(date) {
-  const offsetDate = new Date(date.getTime() - (date.getTimezoneOffset() * 60000));
-
-  return offsetDate.toISOString().slice(0, 16);
 }
 
 function handleMarkdownCommand(event) {

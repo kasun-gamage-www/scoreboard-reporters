@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright';
+import { publishMatches } from './scoreboard-matches.js';
 
 const CSV_HEADERS = [
   'homeTeamName',
@@ -54,6 +55,8 @@ function parseArgs(argv) {
     profile: '.cricheroes-browser-profile',
     browser: 'chromium',
     verificationTimeoutMs: defaultVerificationTimeoutMs,
+    publish: false,
+    tournamentSlug: null,
   };
   let outputProvided = false;
   let profileProvided = false;
@@ -72,6 +75,10 @@ function parseArgs(argv) {
       args.browser = argv[++i];
     } else if (arg === '--verification-timeout-ms') {
       args.verificationTimeoutMs = Number(argv[++i]);
+    } else if (arg === '--publish') {
+      args.publish = true;
+    } else if (arg === '--tournament' || arg === '--tournament-slug') {
+      args.tournamentSlug = argv[++i];
     } else if (!args.url) {
       args.url = arg;
     } else if (['chromium', 'chrome', 'msedge'].includes(arg) && args.browser === 'chromium') {
@@ -91,8 +98,9 @@ function parseArgs(argv) {
 
   if (!args.url) {
     throw new Error(
-      'Usage: npm run scrape -- <cricheroes-url> [--output file.csv] [--profile dir] [--browser chromium|chrome|msedge]\n' +
-        'For browser verification, run: npm run scrape:headed -- <cricheroes-url> [--output file.csv] [--profile dir] [--verification-timeout-ms 600000]',
+      'Usage: npm run scrape -- <cricheroes-url> [--output file.csv] [--profile dir] [--browser chromium|chrome|msedge] [--publish] [--tournament <slug>]\n' +
+        'For browser verification, run: npm run scrape:headed -- <cricheroes-url> [--output file.csv] [--profile dir] [--verification-timeout-ms 600000]\n' +
+        '--publish posts the scraped matches to the scoreboard Matches API (set SCOREBOARD_API_BASE_URL and SCOREBOARD_API_TOKEN).',
     );
   }
 
@@ -342,7 +350,7 @@ async function waitForVerificationIfNeeded(page, headed, verificationTimeoutMs) 
   throw new Error('CricHeroes verification did not finish before the timeout. Run the same --headed command again after completing it, or increase --verification-timeout-ms.');
 }
 
-async function scrape({ url, output, headed, profile, browser, verificationTimeoutMs }) {
+async function scrape({ url, output, headed, profile, browser, verificationTimeoutMs, publish, tournamentSlug }) {
   const launchOptions = {
     headless: !headed,
     viewport: { width: 1366, height: 900 },
@@ -384,6 +392,14 @@ async function scrape({ url, output, headed, profile, browser, verificationTimeo
     const outputPath = path.resolve(process.cwd(), output);
     writeCsv(outputPath, rows);
     console.log(`Wrote ${rows.length} matches to ${outputPath}`);
+
+    if (publish) {
+      const result = await publishMatches(rows, { tournamentSlug });
+      console.log(`Published ${result.imported}/${rows.length} matches to the scoreboard API (${result.skipped} skipped).`);
+      for (const error of result.errors) {
+        console.warn(`  - ${error.match}: ${error.reason}`);
+      }
+    }
   } finally {
     await context.close();
   }

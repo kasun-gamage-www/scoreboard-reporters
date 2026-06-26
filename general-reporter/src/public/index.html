@@ -135,28 +135,47 @@
             <input id="publish-title" type="text" placeholder="Article title" disabled>
           </div>
           <div>
+            <label for="publish-author">Author</label>
+            <input id="publish-author" type="text" placeholder="Reporter name" disabled>
+          </div>
+          <div>
             <label for="publish-sport">Sport</label>
             <select id="publish-sport" disabled>
               <option value="">Select sport</option>
-              <option value="football">Football</option>
-              <option value="cricket">Cricket</option>
-              <option value="basketball">Basketball</option>
-              <option value="tennis">Tennis</option>
-              <option value="motorsport">Motorsport</option>
-              <option value="golf">Golf</option>
-              <option value="horse-racing">Horse racing</option>
-              <option value="combat-sports">Combat sports</option>
-              <option value="multi-sport">Multi-sport</option>
-              <option value="other">Other</option>
+              <option value="CRICKET">Cricket</option>
+              <option value="RUGBY">Rugby</option>
+              <option value="SOCCER">Soccer</option>
+              <option value="BADMINTON">Badminton</option>
+              <option value="BOWLING">Bowling</option>
+              <option value="MOTOR_SPORTS">Motor sports</option>
+              <option value="BASKETBALL">Basketball</option>
+              <option value="NETBALL">Netball</option>
+              <option value="VOLLEYBALL">Volleyball</option>
+              <option value="CYCLING">Cycling</option>
+              <option value="GOLF">Golf</option>
             </select>
           </div>
           <div>
-            <label for="publish-tags">Tags</label>
-            <input id="publish-tags" type="text" placeholder="UAE, league, club" disabled>
+            <label for="publish-category">Category</label>
+            <select id="publish-category" disabled>
+              <option value="NEWS">News</option>
+              <option value="MATCH_REPORT">Match report</option>
+              <option value="FEATURE">Feature</option>
+              <option value="INTERVIEW">Interview</option>
+              <option value="OPINION">Opinion</option>
+            </select>
           </div>
           <div>
-            <label for="publish-date">Publish date and time</label>
-            <input id="publish-date" type="datetime-local" disabled>
+            <label for="publish-status">Status</label>
+            <select id="publish-status-select" disabled>
+              <option value="PUBLISHED">Published</option>
+              <option value="DRAFT">Draft</option>
+              <option value="ARCHIVED">Archived</option>
+            </select>
+          </div>
+          <div class="publish-grid-wide">
+            <label for="publish-summary">Summary (optional)</label>
+            <input id="publish-summary" type="text" placeholder="Short summary for listings" disabled>
           </div>
         </div>
       </section>

@@ -518,6 +518,10 @@ textarea:focus {
   width: 100%;
 }
 
+.publish-grid-wide {
+  grid-column: 1 / -1;
+}
+
 .markdown-toolbar {
   display: flex;
   flex-wrap: wrap;

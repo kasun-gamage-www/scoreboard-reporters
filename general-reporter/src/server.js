@@ -2,7 +2,8 @@ import http from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { extractArticle, listExtractedArticles, mergeExtractedArticles, saveEditedDraft, updateExtractedArticle } from './extractor.js';
+import { deleteExtractedArticles, extractArticle, listExtractedArticles, listExtractedStoryKeys, mergeExtractedArticles, normalizeStoryTitle, normalizeStoryUrl, readEditedDraft, saveEditedDraft, updateExtractedArticle } from './extractor.js';
+import { refineEditedDraft } from './refiner.js';
 import { getFeeds, parseLookback, scrapeNews } from './scraper.js';
 import { publishArticle } from './scoreboard.js';
 
@@ -26,7 +27,7 @@ const server = http.createServer(async (request, response) => {
   }
 
   if (request.method === 'GET' && url.pathname === '/api/articles') {
-    await handleArticlesApi(response);
+    await handleArticlesApi(response, url);
     return;
   }
 
@@ -45,8 +46,23 @@ const server = http.createServer(async (request, response) => {
     return;
   }
 
+  if (request.method === 'DELETE' && url.pathname === '/api/articles') {
+    await handleArticleDeleteApi(request, response);
+    return;
+  }
+
   if (request.method === 'POST' && url.pathname === '/api/articles/draft') {
     await handleArticleDraftApi(request, response);
+    return;
+  }
+
+  if (request.method === 'GET' && url.pathname === '/api/articles/draft') {
+    await handleDraftReadApi(response, url);
+    return;
+  }
+
+  if (request.method === 'POST' && url.pathname === '/api/articles/refine') {
+    await handleArticleRefineApi(request, response);
     return;
   }
 
@@ -92,14 +108,25 @@ function listenOnAvailablePort(port, attempts = 0) {
 async function handleNewsApi(response, url) {
   try {
     const customFeeds = url.searchParams.get('feeds');
+    const articleDir = url.searchParams.get('articleDir');
     const lookback = parseLookback(url.searchParams.get('lookback') || process.env.NEWS_LOOKBACK);
     const feeds = getFeeds(customFeeds || process.env.NEWS_FEEDS, { lookbackMs: lookback.ms });
     const result = await scrapeNews({ feeds, lookback: lookback.label });
+    const extracted = await listExtractedStoryKeys(articleDir);
+    const stories = result.stories.filter((story) => !isExtractedStory(story, extracted));
     const status = result.failedFeeds.length === feeds.length ? 502 : 200;
-    sendJson(response, result, status);
+    sendJson(response, {
+      ...result,
+      stories,
+      excludedCount: result.stories.length - stories.length
+    }, status);
   } catch (error) {
     sendJson(response, { error: error.message }, 400);
   }
+}
+
+function isExtractedStory(story, { urls, titles }) {
+  return urls.has(normalizeStoryUrl(story.link)) || titles.has(normalizeStoryTitle(story.title));
 }
 
 async function handleExtractApi(request, response) {
@@ -112,9 +139,9 @@ async function handleExtractApi(request, response) {
   }
 }
 
-async function handleArticlesApi(response) {
+async function handleArticlesApi(response, url) {
   try {
-    const articles = await listExtractedArticles();
+    const articles = await listExtractedArticles(url.searchParams.get('articleDir'));
     sendJson(response, { articles });
   } catch (error) {
     sendJson(response, { error: error.message }, 400);
@@ -141,11 +168,40 @@ async function handleArticleUpdateApi(request, response) {
   }
 }
 
+async function handleArticleDeleteApi(request, response) {
+  try {
+    const payload = await readJson(request);
+    const result = await deleteExtractedArticles(payload);
+    sendJson(response, result);
+  } catch (error) {
+    sendJson(response, { error: error.message }, 400);
+  }
+}
+
 async function handleArticleDraftApi(request, response) {
   try {
     const payload = await readJson(request);
     const draft = await saveEditedDraft(payload);
     sendJson(response, { draft });
+  } catch (error) {
+    sendJson(response, { error: error.message }, 400);
+  }
+}
+
+async function handleDraftReadApi(response, url) {
+  try {
+    const draft = await readEditedDraft(url.searchParams.get('fileName'));
+    sendJson(response, { draft: { fileName: draft.fileName, title: draft.title, content: draft.content } });
+  } catch (error) {
+    sendJson(response, { error: error.message }, 400);
+  }
+}
+
+async function handleArticleRefineApi(request, response) {
+  try {
+    const payload = await readJson(request);
+    const result = await refineEditedDraft(payload);
+    sendJson(response, result);
   } catch (error) {
     sendJson(response, { error: error.message }, 400);
   }

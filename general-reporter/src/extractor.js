@@ -1,7 +1,8 @@
-import { mkdir, readdir, readFile, stat, unlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-const ARTICLE_DIR = path.resolve('extracted-articles');
+const DEFAULT_ARTICLE_DIR = path.resolve('Extracted Articles');
+const LEGACY_ARTICLE_DIR = path.resolve('extracted-articles');
 const EDITED_DIR = path.resolve('edited');
 const MAX_FILENAME_LENGTH = 90;
 const WINDOWS_1252_EXTRA_BYTES = new Map([
@@ -34,7 +35,7 @@ const WINDOWS_1252_EXTRA_BYTES = new Map([
   [0x0178, 0x9f]
 ]);
 
-export async function extractArticle({ url, title }) {
+export async function extractArticle({ url, title, articleDir }) {
   const submittedUrl = validateUrl(url);
   const articleUrl = await resolveArticleUrl(submittedUrl);
   const response = await fetch(articleUrl, {
@@ -55,15 +56,14 @@ export async function extractArticle({ url, title }) {
     throw new Error('No readable article text was found on the page.');
   }
 
-  await mkdir(ARTICLE_DIR, { recursive: true });
-
+  const targetDir = await ensureArticleDir(articleDir);
   const fileName = `${timestamp()}-${slugify(pageTitle)}.txt`;
-  const filePath = path.join(ARTICLE_DIR, fileName);
+  const filePath = path.join(targetDir, fileName);
   const body = [
     pageTitle,
     '',
     `Source: ${response.url || articleUrl}`,
-    submittedUrl === articleUrl ? '' : `Submitted: ${submittedUrl}`,
+    submittedUrl === (response.url || articleUrl) ? '' : `Submitted: ${submittedUrl}`,
     `Extracted: ${new Date().toISOString()}`,
     '',
     content,
@@ -81,14 +81,13 @@ export async function extractArticle({ url, title }) {
   };
 }
 
-export async function listExtractedArticles() {
-  await mkdir(ARTICLE_DIR, { recursive: true });
-
-  const entries = await readdir(ARTICLE_DIR, { withFileTypes: true });
+export async function listExtractedArticles(articleDir) {
+  const targetDir = await ensureArticleDir(articleDir);
+  const entries = await readdir(targetDir, { withFileTypes: true });
   const articles = await Promise.all(entries
     .filter((entry) => entry.isFile() && entry.name.endsWith('.txt'))
     .map(async (entry) => {
-      const filePath = articlePath(entry.name);
+      const filePath = articlePath(entry.name, targetDir);
       const [body, fileStat] = await Promise.all([
         readFile(filePath, 'utf8'),
         stat(filePath)
@@ -105,14 +104,58 @@ export async function listExtractedArticles() {
   return articles.sort((a, b) => new Date(b.modifiedAt) - new Date(a.modifiedAt));
 }
 
-export async function mergeExtractedArticles({ fileNames, title }) {
+export async function listExtractedStoryKeys(articleDir) {
+  const targetDir = await ensureArticleDir(articleDir);
+  const entries = await readdir(targetDir, { withFileTypes: true });
+  const urls = new Set();
+  const titles = new Set();
+
+  await Promise.all(entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.txt'))
+    .map(async (entry) => {
+      const body = await readFile(path.join(targetDir, entry.name), 'utf8');
+      const lines = body.replace(/\r\n/g, '\n').split('\n');
+      const title = normalizeStoryTitle(lines[0]);
+
+      if (title) {
+        titles.add(title);
+      }
+
+      for (const line of lines) {
+        const match = line.match(/^(?:Source|Submitted):\s*(https?:\/\/\S+)/);
+
+        if (match) {
+          urls.add(normalizeStoryUrl(match[1]));
+        }
+      }
+    }));
+
+  return { urls, titles };
+}
+
+export function normalizeStoryUrl(value) {
+  try {
+    const url = new URL(String(value || '').trim());
+    url.hash = '';
+    return url.toString().replace(/\/$/, '');
+  } catch {
+    return String(value || '').trim();
+  }
+}
+
+export function normalizeStoryTitle(value) {
+  return String(value || '').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+export async function mergeExtractedArticles({ fileNames, title, articleDir }) {
   const uniqueFileNames = [...new Set(Array.isArray(fileNames) ? fileNames : [])];
 
   if (uniqueFileNames.length < 2) {
     throw new Error('Choose at least two extracted articles to merge.');
   }
 
-  const articles = await Promise.all(uniqueFileNames.map(readExtractedArticle));
+  const targetDir = await ensureArticleDir(articleDir);
+  const articles = await Promise.all(uniqueFileNames.map((fileName) => readExtractedArticle(fileName, targetDir)));
   const mergedTitle = String(title || '').trim() || `Merged article - ${new Date().toLocaleString('en-US')}`;
   const body = [
     mergedTitle,
@@ -123,16 +166,15 @@ export async function mergeExtractedArticles({ fileNames, title }) {
     ...articles.flatMap((article, index) => [
       `${index + 1}. ${article.title}`,
       article.source ? `Source: ${article.source}` : '',
+      article.submitted ? `Submitted: ${article.submitted}` : '',
       '',
       article.content,
       ''
     ])
   ].filter((line, index, lines) => line || lines[index - 1] !== '').join('\n');
 
-  await mkdir(ARTICLE_DIR, { recursive: true });
-
   const fileName = `${timestamp()}-${slugify(mergedTitle)}.txt`;
-  const filePath = path.join(ARTICLE_DIR, fileName);
+  const filePath = path.join(targetDir, fileName);
   await writeFile(filePath, `${body.trim()}\n`, 'utf8');
   await Promise.all(articles.map((article) => unlink(article.filePath)));
 
@@ -144,8 +186,36 @@ export async function mergeExtractedArticles({ fileNames, title }) {
   };
 }
 
-export async function updateExtractedArticle({ fileName, title, content }) {
-  const current = await readExtractedArticle(fileName);
+export async function deleteExtractedArticles({ fileNames, articleDir }) {
+  const uniqueFileNames = [...new Set(Array.isArray(fileNames) ? fileNames : [])];
+
+  if (!uniqueFileNames.length) {
+    throw new Error('Choose at least one extracted article to delete.');
+  }
+
+  const targetDir = await ensureArticleDir(articleDir);
+  const filePaths = uniqueFileNames.map((fileName) => articlePath(fileName, targetDir));
+  await Promise.all(filePaths.map(async (filePath) => {
+    try {
+      await unlink(filePath);
+    } catch (error) {
+      if (error.code === 'ENOENT') {
+        throw new Error(`Article not found: ${path.basename(filePath)}. Refresh the list and try again.`);
+      }
+
+      throw error;
+    }
+  }));
+
+  return {
+    deletedCount: uniqueFileNames.length,
+    fileNames: uniqueFileNames
+  };
+}
+
+export async function updateExtractedArticle({ fileName, title, content, articleDir }) {
+  const targetDir = await ensureArticleDir(articleDir);
+  const current = await readExtractedArticle(fileName, targetDir);
   const nextTitle = String(title || '').trim() || current.title;
   const nextContent = String(content || '').trim();
 
@@ -157,6 +227,7 @@ export async function updateExtractedArticle({ fileName, title, content }) {
     nextTitle,
     '',
     current.source ? `Source: ${current.source}` : '',
+    current.submitted ? `Submitted: ${current.submitted}` : '',
     `Extracted: ${current.extracted || new Date().toISOString()}`,
     '',
     nextContent,
@@ -208,8 +279,50 @@ export async function saveEditedDraft({ sourceFileName, title, content }) {
   };
 }
 
-async function readExtractedArticle(fileName) {
-  const filePath = articlePath(fileName);
+export async function readEditedDraft(fileName) {
+  const safeFileName = path.basename(String(fileName || ''));
+
+  if (!safeFileName || safeFileName !== fileName || !safeFileName.endsWith('.md')) {
+    throw new Error('A valid draft file is required.');
+  }
+
+  const filePath = path.join(EDITED_DIR, safeFileName);
+  let body;
+
+  try {
+    body = await readFile(filePath, 'utf8');
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      throw new Error(`Draft not found: ${safeFileName}. Save a draft first.`);
+    }
+
+    throw error;
+  }
+
+  const lines = body.replace(/\r\n/g, '\n').split('\n');
+  let title = '';
+  let index = 0;
+
+  if (lines[0]?.startsWith('# ')) {
+    title = lines[0].slice(2).trim();
+    index = 1;
+  }
+
+  while (index < lines.length
+    && (!lines[index].trim() || lines[index].startsWith('Source file:') || lines[index].startsWith('Draft saved:'))) {
+    index += 1;
+  }
+
+  return {
+    fileName: safeFileName,
+    filePath,
+    title,
+    content: lines.slice(index).join('\n').trim()
+  };
+}
+
+async function readExtractedArticle(fileName, targetDir) {
+  const filePath = articlePath(fileName, targetDir);
   const body = await readFile(filePath, 'utf8');
 
   return {
@@ -219,30 +332,85 @@ async function readExtractedArticle(fileName) {
   };
 }
 
-function articlePath(fileName) {
+function articlePath(fileName, targetDir) {
   const safeFileName = path.basename(String(fileName || ''));
 
   if (!safeFileName || safeFileName !== fileName || !safeFileName.endsWith('.txt')) {
     throw new Error('A valid extracted article file is required.');
   }
 
-  return path.join(ARTICLE_DIR, safeFileName);
+  return path.join(targetDir, safeFileName);
+}
+
+function resolveArticleDir(articleDir) {
+  const custom = String(articleDir || '').trim();
+  return custom ? path.resolve(custom) : DEFAULT_ARTICLE_DIR;
+}
+
+async function ensureArticleDir(articleDir) {
+  const targetDir = resolveArticleDir(articleDir);
+  await mkdir(targetDir, { recursive: true });
+  await migrateLegacyArticles(targetDir);
+  return targetDir;
+}
+
+async function migrateLegacyArticles(targetDir) {
+  if (targetDir === LEGACY_ARTICLE_DIR) {
+    return;
+  }
+
+  let entries;
+
+  try {
+    entries = await readdir(LEGACY_ARTICLE_DIR, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') {
+      return;
+    }
+
+    throw error;
+  }
+
+  await Promise.all(entries
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.txt'))
+    .map(async (entry) => {
+      const from = path.join(LEGACY_ARTICLE_DIR, entry.name);
+      const to = path.join(targetDir, entry.name);
+
+      try {
+        await rename(from, to);
+      } catch (error) {
+        if (error.code === 'ENOENT') {
+          return;
+        }
+
+        if (error.code !== 'EXDEV') {
+          throw error;
+        }
+
+        await copyFile(from, to);
+        await unlink(from);
+      }
+    }));
 }
 
 function parseExtractedArticle(body) {
   const lines = body.replace(/\r\n/g, '\n').split('\n');
   const title = lines[0]?.trim() || 'Untitled article';
   const source = readMetadata(lines, 'Source');
+  const submitted = readMetadata(lines, 'Submitted');
   const extracted = readMetadata(lines, 'Extracted');
   const contentStart = findContentStart(lines);
   const content = lines.slice(contentStart).join('\n').trim();
+  const contentText = content.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
   return {
     title,
     source,
+    submitted,
     extracted,
     content,
-    wordCount: content ? content.split(/\s+/).length : 0
+    wordCount: contentText ? contentText.split(' ').length : 0
   };
 }
 

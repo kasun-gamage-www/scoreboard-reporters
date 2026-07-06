@@ -9,6 +9,7 @@
     const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     document.documentElement.dataset.theme = savedTheme || (prefersDark ? 'dark' : 'light');
   </script>
+  <link rel="stylesheet" href="/vendor/quill/quill.snow.css">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -28,9 +29,9 @@
 
     <nav class="tabs" aria-label="Reporter workflow">
       <button class="tab is-active" type="button" data-tab="scrape" aria-controls="scrape-panel" aria-selected="true">Scrape</button>
-      <button class="tab" type="button" data-tab="analyze" aria-controls="analyze-panel" aria-selected="false">Analyze</button>
-      <button class="tab" type="button" data-tab="edit" aria-controls="edit-panel" aria-selected="false">Edit</button>
-      <button class="tab" type="button" data-tab="publish" aria-controls="publish-panel" aria-selected="false">Publish</button>
+      <button class="tab" type="button" data-tab="analyze" aria-controls="analyze-panel" aria-selected="false" disabled>Analyze</button>
+      <button class="tab" type="button" data-tab="edit" aria-controls="edit-panel" aria-selected="false" disabled>Edit</button>
+      <button class="tab" type="button" data-tab="publish" aria-controls="publish-panel" aria-selected="false" disabled>Publish</button>
     </nav>
 
     <section id="scrape-panel" class="tab-panel is-active" data-panel="scrape">
@@ -55,6 +56,11 @@
           <button id="clear-feeds" class="secondary-button" type="button">Clear</button>
         </div>
         <p class="hint">Optional comma-separated feed URLs for this request.</p>
+        <div class="article-dir-row">
+          <label for="article-dir">Extracted articles folder</label>
+          <input id="article-dir" type="text" spellcheck="false" placeholder="Extracted Articles">
+          <p class="hint">Optional path. Stories already saved in this folder are excluded when scraping again.</p>
+        </div>
       </section>
 
       <section id="summary" class="summary" aria-live="polite"></section>
@@ -75,6 +81,7 @@
           <div class="merge-controls">
             <input id="merge-title" type="text" placeholder="Merged article title">
             <button id="merge-articles" class="primary-button" type="button" disabled>Merge Selected</button>
+            <button id="delete-articles" class="danger-button" type="button" disabled>Delete Selected</button>
           </div>
           <p id="merge-status" class="extract-status" role="status"></p>
           <div id="article-list" class="article-list"></div>
@@ -87,32 +94,65 @@
     </section>
 
     <section id="edit-panel" class="tab-panel" data-panel="edit" hidden>
-      <section class="editor-shell" aria-label="Markdown editor">
+      <section class="editor-shell" aria-label="Article editor">
         <div class="editor-header">
           <div>
             <h2>Edit Article</h2>
             <p id="editor-file" class="hint">Choose one article in Analyze, then open it here.</p>
           </div>
           <div class="editor-actions">
+            <span id="editor-word-count" class="word-count"></span>
             <button id="save-draft" class="secondary-button" type="button" disabled>Save Draft</button>
+            <button id="refine-draft" class="secondary-button" type="button" title="Run the refinement commands on the saved draft" disabled>Refine</button>
+            <button id="refresh-draft" class="secondary-button" type="button" title="Reload the edited draft into the editor" disabled>Refresh</button>
             <button id="save-editor" class="primary-button" type="button" disabled>Save</button>
             <span id="editor-status" class="status" role="status"></span>
           </div>
         </div>
-        <label for="editor-title">Title</label>
-        <input id="editor-title" type="text" placeholder="Article title" disabled>
-        <div class="markdown-toolbar" aria-label="Markdown formatting">
-          <button type="button" data-md="heading" title="Heading">H2</button>
-          <button type="button" data-md="bold" title="Bold">B</button>
-          <button type="button" data-md="italic" title="Italic">I</button>
-          <button type="button" data-md="quote" title="Quote">Quote</button>
-          <button type="button" data-md="bullet" title="Bulleted list">List</button>
-          <button type="button" data-md="number" title="Numbered list">1.</button>
-          <button type="button" data-md="link" title="Link">Link</button>
-          <button type="button" data-md="clear" title="Clear formatting">Clear</button>
-        </div>
-        <div class="editor-grid">
-          <textarea id="markdown-editor" spellcheck="true" placeholder="Open an article to edit its text." disabled></textarea>
+        <textarea id="editor-title" class="title-input" rows="1" spellcheck="true" placeholder="Article title..." aria-label="Article title" disabled></textarea>
+        <input id="editor-summary" class="summary-input" type="text" placeholder="Write a brief summary..." aria-label="Article summary" disabled>
+        <div class="content-editor">
+          <div id="editor-toolbar">
+            <span class="ql-formats">
+              <select class="ql-header">
+                <option value="1">Heading 1</option>
+                <option value="2">Heading 2</option>
+                <option value="3">Heading 3</option>
+                <option selected>Normal</option>
+              </select>
+            </span>
+            <span class="ql-formats">
+              <button type="button" class="ql-bold" aria-label="Bold"></button>
+              <button type="button" class="ql-italic" aria-label="Italic"></button>
+              <button type="button" class="ql-underline" aria-label="Underline"></button>
+              <button type="button" class="ql-strike" aria-label="Strike"></button>
+            </span>
+            <span class="ql-formats">
+              <button type="button" class="ql-blockquote" aria-label="Blockquote"></button>
+              <button type="button" class="ql-code-block" aria-label="Code Block"></button>
+            </span>
+            <span class="ql-formats">
+              <button type="button" class="ql-list" value="ordered" aria-label="Ordered List"></button>
+              <button type="button" class="ql-list" value="bullet" aria-label="Bullet List"></button>
+            </span>
+            <span class="ql-formats">
+              <button type="button" class="ql-link" aria-label="Link"></button>
+              <button type="button" class="ql-image" aria-label="Image"></button>
+              <button type="button" class="ql-video" aria-label="Video"></button>
+            </span>
+            <span class="ql-formats">
+              <select class="ql-align">
+                <option selected></option>
+                <option value="center"></option>
+                <option value="right"></option>
+                <option value="justify"></option>
+              </select>
+            </span>
+            <span class="ql-formats">
+              <button type="button" class="ql-clean" aria-label="Clean"></button>
+            </span>
+          </div>
+          <div id="quill-editor"></div>
         </div>
       </section>
     </section>
@@ -182,6 +222,7 @@
     </section>
   </main>
 
+  <script src="/vendor/quill/quill.js"></script>
   <script src="/app.js" type="module"></script>
 </body>
 </html>

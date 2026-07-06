@@ -141,6 +141,16 @@ button:disabled {
   border-color: var(--button-hover-line);
 }
 
+.danger-button {
+  border: 1px solid var(--danger-line);
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.danger-button:hover:not(:disabled) {
+  border-color: var(--danger);
+}
+
 .theme-toggle {
   min-width: 76px;
 }
@@ -170,6 +180,12 @@ button:disabled {
 .tab:hover,
 .tab.is-active {
   color: var(--ink);
+}
+
+.tab:disabled {
+  color: var(--muted);
+  cursor: not-allowed;
+  opacity: 0.45;
 }
 
 .tab.is-active {
@@ -257,9 +273,17 @@ textarea:focus {
   font-size: 0.92rem;
 }
 
+.article-dir-row {
+  margin-top: 16px;
+}
+
+.article-dir-row input {
+  width: min(480px, 100%);
+}
+
 .summary {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 1px;
   margin-bottom: 16px;
   overflow: hidden;
@@ -498,13 +522,15 @@ textarea:focus {
 
 .editor-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
 }
 
-#editor-title {
-  width: 100%;
-  margin-bottom: 12px;
+.word-count {
+  color: var(--muted);
+  font-size: 0.85rem;
+  white-space: nowrap;
 }
 
 .publish-grid {
@@ -522,33 +548,174 @@ textarea:focus {
   grid-column: 1 / -1;
 }
 
-.markdown-toolbar {
+/* Article editor — mirrors the scoreboard-admin article form (Quill snow). */
+.title-input,
+.title-input:focus,
+.summary-input,
+.summary-input:focus {
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  background: transparent;
+}
+
+.title-input {
+  display: block;
+  width: 100%;
+  min-height: 0;
+  font-size: 2.25rem;
+  font-weight: 700;
+  line-height: 1.25;
+  padding: 8px 0;
+  margin-bottom: 8px;
+  color: var(--ink);
+  resize: none;
+  overflow: hidden;
+}
+
+.summary-input {
+  width: 100%;
+  font-size: 1.1rem;
+  padding: 4px 0 16px;
+  margin-bottom: 8px;
+  color: var(--description);
+  border-bottom: 1px solid var(--line);
+}
+
+.summary-input:focus {
+  border-bottom: 1px solid var(--accent);
+}
+
+.title-input::placeholder,
+.summary-input::placeholder {
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+.content-editor .ql-toolbar.ql-snow {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 12px;
+  row-gap: 4px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
 }
 
-.markdown-toolbar button {
-  min-height: 34px;
-  border: 1px solid var(--line);
-  background: var(--panel-soft);
+.content-editor .ql-toolbar button {
+  min-height: 0;
+}
+
+.content-editor .ql-container.ql-snow {
+  border: 0;
+  font-size: 1.05rem;
+}
+
+.content-editor .ql-editor {
+  min-height: 60vh;
+  padding: 16px 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 1.05rem;
+  line-height: 1.8;
   color: var(--ink);
-  padding: 0 10px;
 }
 
-.markdown-toolbar button:hover {
-  border-color: var(--accent);
+.content-editor .ql-editor.ql-blank::before {
+  left: 0;
+  right: 0;
+  color: var(--muted);
+  font-style: italic;
 }
 
-.editor-grid {
-  display: block;
+.content-editor .ql-editor h1,
+.content-editor .ql-editor h2,
+.content-editor .ql-editor h3 {
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--ink);
 }
 
-#markdown-editor {
-  min-height: 68vh;
-  font-family: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
-  line-height: 1.55;
+.content-editor .ql-editor blockquote {
+  border-left: 4px solid var(--accent);
+  padding-left: 16px;
+  color: var(--description);
+  font-style: italic;
+}
+
+.content-editor .ql-editor img {
+  max-width: 100%;
+  border-radius: 4px;
+}
+
+.content-editor .ql-editor .ql-code-block-container,
+.content-editor .ql-editor pre {
+  background: var(--panel-soft);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 16px;
+  color: var(--pre);
+}
+
+/* Quill snow theme recolored with the app palette (incl. dark mode). */
+.content-editor .ql-snow .ql-stroke {
+  stroke: var(--ink);
+}
+
+.content-editor .ql-snow .ql-fill {
+  fill: var(--ink);
+}
+
+.content-editor .ql-snow .ql-picker {
+  color: var(--ink);
+}
+
+.content-editor .ql-snow .ql-picker-options {
+  background: var(--panel);
+  border-color: var(--line);
+}
+
+.content-editor .ql-snow .ql-picker.ql-expanded .ql-picker-label {
+  border-color: var(--line);
+}
+
+.content-editor .ql-snow.ql-toolbar button:hover,
+.content-editor .ql-snow.ql-toolbar button:focus,
+.content-editor .ql-snow.ql-toolbar button.ql-active,
+.content-editor .ql-snow .ql-picker-label:hover,
+.content-editor .ql-snow .ql-picker-item:hover,
+.content-editor .ql-snow .ql-picker-item.ql-selected,
+.content-editor .ql-snow .ql-picker.ql-expanded .ql-picker-label {
+  color: var(--accent);
+}
+
+.content-editor .ql-snow.ql-toolbar button:hover .ql-stroke,
+.content-editor .ql-snow.ql-toolbar button:focus .ql-stroke,
+.content-editor .ql-snow.ql-toolbar button.ql-active .ql-stroke,
+.content-editor .ql-snow .ql-picker-label:hover .ql-stroke,
+.content-editor .ql-snow .ql-picker.ql-expanded .ql-picker-label .ql-stroke {
+  stroke: var(--accent);
+}
+
+.content-editor .ql-snow.ql-toolbar button:hover .ql-fill,
+.content-editor .ql-snow.ql-toolbar button:focus .ql-fill,
+.content-editor .ql-snow.ql-toolbar button.ql-active .ql-fill {
+  fill: var(--accent);
+}
+
+.content-editor .ql-snow .ql-tooltip {
+  background: var(--panel);
+  border-color: var(--line);
+  color: var(--ink);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2);
+  z-index: 5;
+}
+
+.content-editor .ql-snow .ql-tooltip input[type="text"] {
+  background: var(--panel-soft);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.content-editor .ql-snow .ql-tooltip a {
+  color: var(--accent);
 }
 
 .empty,
@@ -632,7 +799,11 @@ textarea:focus {
     grid-template-columns: 1fr;
   }
 
-  #markdown-editor {
+  .title-input {
+    font-size: 1.6rem;
+  }
+
+  .content-editor .ql-editor {
     min-height: 420px;
   }
 }

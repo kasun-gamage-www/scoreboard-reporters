@@ -3,6 +3,7 @@ const themeToggleButton = document.querySelector('#theme-toggle');
 const clearFeedsButton = document.querySelector('#clear-feeds');
 const statusNode = document.querySelector('#status');
 const feedsNode = document.querySelector('#feeds');
+const articleDirNode = document.querySelector('#article-dir');
 const lookbackAmountNode = document.querySelector('#lookback-amount');
 const lookbackUnitNode = document.querySelector('#lookback-unit');
 const summaryNode = document.querySelector('#summary');
@@ -13,16 +14,19 @@ const articleCountNode = document.querySelector('#article-count');
 const articleListNode = document.querySelector('#article-list');
 const articlePreviewNode = document.querySelector('#article-preview');
 const mergeArticlesButton = document.querySelector('#merge-articles');
+const deleteArticlesButton = document.querySelector('#delete-articles');
 const openEditorButton = document.querySelector('#open-editor');
 const mergeTitleNode = document.querySelector('#merge-title');
 const mergeStatusNode = document.querySelector('#merge-status');
 const editorFileNode = document.querySelector('#editor-file');
 const editorTitleNode = document.querySelector('#editor-title');
-const markdownEditorNode = document.querySelector('#markdown-editor');
+const editorSummaryNode = document.querySelector('#editor-summary');
+const editorWordCountNode = document.querySelector('#editor-word-count');
 const saveDraftButton = document.querySelector('#save-draft');
+const refineDraftButton = document.querySelector('#refine-draft');
+const refreshDraftButton = document.querySelector('#refresh-draft');
 const saveEditorButton = document.querySelector('#save-editor');
 const editorStatusNode = document.querySelector('#editor-status');
-const markdownToolbarNode = document.querySelector('.markdown-toolbar');
 const publishFileNode = document.querySelector('#publish-file');
 const publishTitleNode = document.querySelector('#publish-title');
 const publishAuthorNode = document.querySelector('#publish-author');
@@ -44,34 +48,78 @@ let extractedArticles = [];
 const selectedArticleFiles = new Set();
 let articlesLoaded = false;
 let activeEditorFileName = '';
+let activeDraftFileName = '';
 let isSyncingTitle = false;
+
+// Same Quill editor and toolbar as the scoreboard-admin article form
+// (PrimeNG p-editor is Quill underneath; the toolbar markup mirrors its template).
+const quill = new Quill('#quill-editor', {
+  theme: 'snow',
+  placeholder: 'Open an article to edit its text.',
+  readOnly: true,
+  modules: {
+    toolbar: {
+      container: '#editor-toolbar',
+      handlers: {
+        image: insertImageFromUrl
+      }
+    }
+  }
+});
 
 themeToggleButton.addEventListener('click', toggleTheme);
 refreshButton.addEventListener('click', loadNews);
 refreshArticlesButton.addEventListener('click', loadArticles);
 mergeArticlesButton.addEventListener('click', mergeSelectedArticles);
+deleteArticlesButton.addEventListener('click', deleteSelectedArticles);
 openEditorButton.addEventListener('click', openSelectedArticleInEditor);
 saveDraftButton.addEventListener('click', saveDraftArticle);
+refineDraftButton.addEventListener('click', refineDraft);
+refreshDraftButton.addEventListener('click', refreshDraft);
 saveEditorButton.addEventListener('click', saveEditedArticle);
 publishArticleButton.addEventListener('click', publishArticle);
-markdownEditorNode.addEventListener('input', () => {
+quill.on('text-change', (delta, oldDelta, source) => {
+  if (source !== 'user') {
+    return;
+  }
+
   editorStatusNode.textContent = '';
   publishStatusNode.textContent = '';
+  updateEditorWordCount();
 });
 editorTitleNode.addEventListener('input', () => {
   editorStatusNode.textContent = '';
-  syncEditableTitle(editorTitleNode, publishTitleNode);
+
+  if (editorTitleNode.value.includes('\n')) {
+    editorTitleNode.value = editorTitleNode.value.replace(/\n+/g, ' ');
+  }
+
+  syncEditableField(editorTitleNode, publishTitleNode);
+  autosizeEditorTitle();
+});
+editorTitleNode.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter') {
+    event.preventDefault();
+    quill.focus();
+  }
 });
 publishTitleNode.addEventListener('input', () => {
   publishStatusNode.textContent = '';
-  syncEditableTitle(publishTitleNode, editorTitleNode);
+  syncEditableField(publishTitleNode, editorTitleNode);
+  autosizeEditorTitle();
+});
+editorSummaryNode.addEventListener('input', () => {
+  editorStatusNode.textContent = '';
+  syncEditableField(editorSummaryNode, publishSummaryNode);
+});
+publishSummaryNode.addEventListener('input', () => {
+  syncEditableField(publishSummaryNode, editorSummaryNode);
 });
 [publishAuthorNode, publishSportNode, publishCategoryNode, publishStatusSelectNode, publishSummaryNode].forEach((node) => {
   node.addEventListener('input', () => {
     publishStatusNode.textContent = '';
   });
 });
-markdownToolbarNode.addEventListener('click', handleMarkdownCommand);
 clearFeedsButton.addEventListener('click', () => {
   feedsNode.value = '';
   loadNews();
@@ -79,6 +127,13 @@ clearFeedsButton.addEventListener('click', () => {
 lookbackUnitNode.addEventListener('change', () => {
   lookbackAmountNode.value = String(lookbackDefaults[lookbackUnitNode.value] || 24);
 });
+articleDirNode.value = localStorage.getItem('articleDir') || '';
+articleDirNode.addEventListener('input', () => {
+  localStorage.setItem('articleDir', articleDirNode.value);
+  articlesLoaded = false;
+});
+// Re-check the new folder once editing settles, so tab availability stays honest.
+articleDirNode.addEventListener('change', loadArticles);
 storiesNode.addEventListener('click', handleStoryClick);
 articleListNode.addEventListener('change', handleArticleSelection);
 tabButtons.forEach((button) => {
@@ -87,6 +142,7 @@ tabButtons.forEach((button) => {
 
 syncThemeToggle();
 loadNews();
+loadArticles();
 
 function toggleTheme() {
   const nextTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
@@ -105,6 +161,12 @@ function syncThemeToggle() {
 }
 
 function showTab(tabName) {
+  const targetTab = tabButtons.find((button) => button.dataset.tab === tabName);
+
+  if (targetTab?.disabled) {
+    return;
+  }
+
   tabButtons.forEach((button) => {
     const isActive = button.dataset.tab === tabName;
     button.classList.toggle('is-active', isActive);
@@ -120,17 +182,27 @@ function showTab(tabName) {
   if (tabName === 'analyze' && !articlesLoaded) {
     loadArticles();
   }
+
+  // scrollHeight is 0 while the panel is hidden, so resize once it is visible.
+  if (tabName === 'edit') {
+    autosizeEditorTitle();
+  }
 }
 
 async function loadNews() {
   const feedQuery = feedsNode.value.trim();
   const params = new URLSearchParams();
   const lookback = readLookback();
+  const articleDir = articleDirValue();
 
   params.set('lookback', lookback);
 
   if (feedQuery) {
     params.set('feeds', feedQuery);
+  }
+
+  if (articleDir) {
+    params.set('articleDir', articleDir);
   }
 
   setLoading(true);
@@ -168,6 +240,7 @@ function renderSummary(payload) {
   const since = payload.since ? new Date(payload.since).toLocaleString() : 'Unknown';
   summaryNode.innerHTML = [
     metric(payload.stories?.length || 0, 'stories found'),
+    payload.excludedCount ? metric(payload.excludedCount, 'already extracted') : '',
     metric(payload.feeds?.length || 0, 'feeds checked'),
     metric(payload.lookback?.label || summaryLookbackLabel(), 'scraping time'),
     metric(since, 'since')
@@ -201,6 +274,10 @@ function readLookback() {
 
   lookbackAmountNode.value = String(amount);
   return `${amount} ${lookbackUnitNode.value}`;
+}
+
+function articleDirValue() {
+  return articleDirNode.value.trim();
 }
 
 function summaryLookbackLabel() {
@@ -250,7 +327,8 @@ async function handleStoryClick(event) {
       },
       body: JSON.stringify({
         title: story.title,
-        url: story.link
+        url: story.link,
+        articleDir: articleDirValue()
       })
     });
     const payload = await response.json();
@@ -261,6 +339,7 @@ async function handleStoryClick(event) {
 
     status.textContent = `Saved to ${payload.fileName}`;
     articlesLoaded = false;
+    setTabEnabled('analyze', true);
   } catch (error) {
     status.textContent = `Unable to extract: ${error.message}`;
     status.classList.add('extract-status-error');
@@ -273,8 +352,15 @@ async function loadArticles() {
   setArticlesLoading(true);
   mergeStatusNode.textContent = '';
 
+  const params = new URLSearchParams();
+  const articleDir = articleDirValue();
+
+  if (articleDir) {
+    params.set('articleDir', articleDir);
+  }
+
   try {
-    const response = await fetch('/api/articles');
+    const response = await fetch(`/api/articles?${params}`);
     const payload = await response.json();
 
     if (!response.ok && payload.error) {
@@ -285,18 +371,45 @@ async function loadArticles() {
     articlesLoaded = true;
     selectedArticleFiles.clear();
     renderArticleLibrary();
+    updateTabAvailability();
   } catch (error) {
     articleCountNode.textContent = 'Unable to load extracted articles.';
     articleListNode.innerHTML = `<div class="error">Unable to load extracted articles: ${escapeHtml(error.message)}</div>`;
     articlePreviewNode.replaceChildren();
+    // Keep Analyze reachable so the error is visible and Refresh can retry.
+    setTabEnabled('analyze', true);
   } finally {
     setArticlesLoading(false);
   }
 }
 
+function updateTabAvailability() {
+  const hasOpenArticle = Boolean(activeEditorFileName);
+
+  setTabEnabled('analyze', extractedArticles.length > 0);
+  setTabEnabled('edit', hasOpenArticle);
+  setTabEnabled('publish', hasOpenArticle);
+}
+
+function setTabEnabled(tabName, enabled) {
+  const button = tabButtons.find((item) => item.dataset.tab === tabName);
+
+  if (!button) {
+    return;
+  }
+
+  button.disabled = !enabled;
+  button.title = enabled
+    ? ''
+    : tabName === 'analyze'
+      ? 'Extract stories from the Scrape tab first'
+      : 'Open an article from the Analyze tab first';
+}
+
 function setArticlesLoading(isLoading) {
   refreshArticlesButton.disabled = isLoading;
   mergeArticlesButton.disabled = isLoading || selectedArticleFiles.size < 2;
+  deleteArticlesButton.disabled = isLoading || !selectedArticleFiles.size;
   openEditorButton.disabled = isLoading || selectedArticleFiles.size !== 1;
   articleCountNode.textContent = isLoading ? 'Loading extracted article text...' : articleCountNode.textContent;
 }
@@ -370,6 +483,10 @@ function updateMergeControls() {
   const selectedCount = selectedArticleFiles.size;
   mergeArticlesButton.disabled = selectedCount < 2;
   mergeArticlesButton.textContent = selectedCount < 2 ? 'Merge Selected' : `Merge ${selectedCount} Articles`;
+  deleteArticlesButton.disabled = !selectedCount;
+  deleteArticlesButton.textContent = selectedCount
+    ? `Delete ${selectedCount} ${selectedCount === 1 ? 'Article' : 'Articles'}`
+    : 'Delete Selected';
   openEditorButton.disabled = selectedCount !== 1;
 }
 
@@ -399,7 +516,8 @@ async function mergeSelectedArticles() {
       },
       body: JSON.stringify({
         fileNames,
-        title: mergeTitleNode.value
+        title: mergeTitleNode.value,
+        articleDir: articleDirValue()
       })
     });
     const payload = await response.json();
@@ -409,10 +527,63 @@ async function mergeSelectedArticles() {
     }
 
     mergeTitleNode.value = '';
+
+    if (fileNames.includes(activeEditorFileName)) {
+      resetEditor();
+    }
+
     await loadArticles();
     mergeStatusNode.textContent = `Merged ${payload.mergedCount} articles into ${payload.fileName}`;
   } catch (error) {
     mergeStatusNode.textContent = `Unable to merge: ${error.message}`;
+    mergeStatusNode.classList.add('extract-status-error');
+  } finally {
+    refreshArticlesButton.disabled = false;
+    updateMergeControls();
+  }
+}
+
+async function deleteSelectedArticles() {
+  const fileNames = [...selectedArticleFiles];
+
+  if (!fileNames.length) {
+    return;
+  }
+
+  const label = fileNames.length === 1 ? 'article' : 'articles';
+
+  if (!window.confirm(`Delete ${fileNames.length} extracted ${label}? This cannot be undone.`)) {
+    return;
+  }
+
+  deleteArticlesButton.disabled = true;
+  mergeArticlesButton.disabled = true;
+  refreshArticlesButton.disabled = true;
+  mergeStatusNode.textContent = 'Deleting selected articles...';
+  mergeStatusNode.className = 'extract-status';
+
+  try {
+    const response = await fetch('/api/articles', {
+      method: 'DELETE',
+      headers: {
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ fileNames, articleDir: articleDirValue() })
+    });
+    const payload = await response.json();
+
+    if (!response.ok && payload.error) {
+      throw new Error(payload.error);
+    }
+
+    if (fileNames.includes(activeEditorFileName)) {
+      resetEditor();
+    }
+
+    await loadArticles();
+    mergeStatusNode.textContent = `Deleted ${payload.deletedCount} ${payload.deletedCount === 1 ? 'article' : 'articles'}.`;
+  } catch (error) {
+    mergeStatusNode.textContent = `Unable to delete: ${error.message}`;
     mergeStatusNode.classList.add('extract-status-error');
   } finally {
     refreshArticlesButton.disabled = false;
@@ -433,16 +604,19 @@ function openSelectedArticleInEditor() {
   }
 
   activeEditorFileName = article.fileName;
+  activeDraftFileName = '';
   editorTitleNode.value = article.title || '';
   publishTitleNode.value = article.title || '';
+  editorSummaryNode.value = '';
   publishSportNode.value = '';
   publishCategoryNode.value = 'NEWS';
   publishStatusSelectNode.value = 'PUBLISHED';
   publishSummaryNode.value = '';
-  markdownEditorNode.value = article.content || '';
+  setEditorContent(article.content || '');
   editorFileNode.textContent = article.fileName;
   publishFileNode.textContent = article.fileName;
   editorTitleNode.disabled = false;
+  editorSummaryNode.disabled = false;
   publishTitleNode.disabled = false;
   publishAuthorNode.disabled = false;
   publishSportNode.disabled = false;
@@ -450,13 +624,50 @@ function openSelectedArticleInEditor() {
   publishStatusSelectNode.disabled = false;
   publishSummaryNode.disabled = false;
   publishArticleButton.disabled = false;
-  markdownEditorNode.disabled = false;
+  quill.enable(true);
   saveDraftButton.disabled = false;
+  refineDraftButton.disabled = false;
+  refreshDraftButton.disabled = true;
   saveEditorButton.disabled = false;
   editorStatusNode.textContent = '';
   publishStatusNode.textContent = '';
+  updateTabAvailability();
   showTab('edit');
-  markdownEditorNode.focus();
+  autosizeEditorTitle();
+  quill.focus();
+}
+
+// Called when the article that is open in the editor no longer exists
+// (deleted or merged away): clears and locks Edit/Publish again.
+function resetEditor() {
+  activeEditorFileName = '';
+  activeDraftFileName = '';
+  editorTitleNode.value = '';
+  editorSummaryNode.value = '';
+  publishTitleNode.value = '';
+  publishAuthorNode.value = '';
+  publishSummaryNode.value = '';
+  setEditorContent('');
+  quill.enable(false);
+  editorTitleNode.disabled = true;
+  editorSummaryNode.disabled = true;
+  publishTitleNode.disabled = true;
+  publishAuthorNode.disabled = true;
+  publishSportNode.disabled = true;
+  publishCategoryNode.disabled = true;
+  publishStatusSelectNode.disabled = true;
+  publishSummaryNode.disabled = true;
+  publishArticleButton.disabled = true;
+  saveDraftButton.disabled = true;
+  refineDraftButton.disabled = true;
+  refreshDraftButton.disabled = true;
+  saveEditorButton.disabled = true;
+  editorFileNode.textContent = 'Choose one article in Analyze, then open it here.';
+  publishFileNode.textContent = 'Open an article in Edit before preparing it for publishing.';
+  editorStatusNode.textContent = '';
+  publishStatusNode.textContent = '';
+  autosizeEditorTitle();
+  updateTabAvailability();
 }
 
 async function saveEditedArticle() {
@@ -476,7 +687,8 @@ async function saveEditedArticle() {
       body: JSON.stringify({
         fileName: activeEditorFileName,
         title: editorTitleNode.value,
-        content: markdownEditorNode.value
+        content: editorContentValue(),
+        articleDir: articleDirValue()
       })
     });
     const payload = await response.json();
@@ -512,16 +724,61 @@ async function saveDraftArticle() {
   editorStatusNode.textContent = 'Saving draft...';
 
   try {
-    const response = await fetch('/api/articles/draft', {
+    const draft = await persistDraft();
+    editorStatusNode.textContent = `Draft saved to edited/${draft.fileName}`;
+  } catch (error) {
+    editorStatusNode.textContent = `Unable to save draft: ${error.message}`;
+  } finally {
+    saveDraftButton.disabled = false;
+  }
+}
+
+async function persistDraft() {
+  const response = await fetch('/api/articles/draft', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      sourceFileName: activeEditorFileName,
+      title: editorTitleNode.value,
+      content: editorContentValue()
+    })
+  });
+  const payload = await response.json();
+
+  if (!response.ok && payload.error) {
+    throw new Error(payload.error);
+  }
+
+  activeDraftFileName = payload.draft.fileName;
+  refreshDraftButton.disabled = false;
+  return payload.draft;
+}
+
+async function refineDraft() {
+  if (!activeEditorFileName) {
+    return;
+  }
+
+  refineDraftButton.disabled = true;
+  refreshDraftButton.disabled = true;
+
+  try {
+    // Refine runs against the saved draft file, so save one first if needed.
+    if (!activeDraftFileName) {
+      editorStatusNode.textContent = 'Saving draft...';
+      await persistDraft();
+    }
+
+    editorStatusNode.textContent = `Refining edited/${activeDraftFileName}...`;
+
+    const response = await fetch('/api/articles/refine', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify({
-        sourceFileName: activeEditorFileName,
-        title: editorTitleNode.value,
-        content: markdownEditorNode.value
-      })
+      body: JSON.stringify({ fileName: activeDraftFileName })
     });
     const payload = await response.json();
 
@@ -529,11 +786,43 @@ async function saveDraftArticle() {
       throw new Error(payload.error);
     }
 
-    editorStatusNode.textContent = `Draft saved to edited/${payload.draft.fileName}`;
+    editorStatusNode.textContent = `Refined edited/${payload.fileName}. Click Refresh to load it.`;
   } catch (error) {
-    editorStatusNode.textContent = `Unable to save draft: ${error.message}`;
+    editorStatusNode.textContent = `Unable to refine: ${error.message}`;
   } finally {
-    saveDraftButton.disabled = false;
+    refineDraftButton.disabled = false;
+    refreshDraftButton.disabled = !activeDraftFileName;
+  }
+}
+
+async function refreshDraft() {
+  if (!activeDraftFileName) {
+    return;
+  }
+
+  refreshDraftButton.disabled = true;
+  editorStatusNode.textContent = `Reloading edited/${activeDraftFileName}...`;
+
+  try {
+    const response = await fetch(`/api/articles/draft?fileName=${encodeURIComponent(activeDraftFileName)}`);
+    const payload = await response.json();
+
+    if (!response.ok && payload.error) {
+      throw new Error(payload.error);
+    }
+
+    if (payload.draft.title) {
+      editorTitleNode.value = payload.draft.title;
+      syncEditableField(editorTitleNode, publishTitleNode);
+      autosizeEditorTitle();
+    }
+
+    setEditorContent(payload.draft.content || '');
+    editorStatusNode.textContent = `Loaded edited/${payload.draft.fileName}`;
+  } catch (error) {
+    editorStatusNode.textContent = `Unable to refresh: ${error.message}`;
+  } finally {
+    refreshDraftButton.disabled = !activeDraftFileName;
   }
 }
 
@@ -555,7 +844,7 @@ async function publishArticle() {
       body: JSON.stringify({
         title: publishTitleNode.value,
         author: publishAuthorNode.value,
-        content: markdownEditorNode.value,
+        content: editorContentValue(),
         sport: publishSportNode.value,
         category: publishCategoryNode.value,
         status: publishStatusSelectNode.value,
@@ -577,7 +866,12 @@ async function publishArticle() {
   }
 }
 
-function syncEditableTitle(sourceNode, targetNode) {
+function autosizeEditorTitle() {
+  editorTitleNode.style.height = 'auto';
+  editorTitleNode.style.height = `${editorTitleNode.scrollHeight}px`;
+}
+
+function syncEditableField(sourceNode, targetNode) {
   if (isSyncingTitle) {
     return;
   }
@@ -587,77 +881,52 @@ function syncEditableTitle(sourceNode, targetNode) {
   isSyncingTitle = false;
 }
 
-function handleMarkdownCommand(event) {
-  const button = event.target.closest('[data-md]');
+function setEditorContent(content) {
+  const value = String(content || '');
+  const html = /<([a-z][a-z0-9-]*)(\s[^>]*)?>/i.test(value) ? value : plainTextToHtml(value);
 
-  if (!button || markdownEditorNode.disabled) {
+  quill.setContents(quill.clipboard.convert({ html }), 'silent');
+  quill.history.clear();
+  updateEditorWordCount();
+}
+
+function plainTextToHtml(value) {
+  return value
+    .replace(/\r\n/g, '\n')
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => `<p>${escapeHtml(line)}</p>`)
+    .join('');
+}
+
+function editorContentValue() {
+  const hasEmbeds = Boolean(quill.root.querySelector('img, iframe, video'));
+
+  if (!quill.getText().trim() && !hasEmbeds) {
+    return '';
+  }
+
+  return quill.root.innerHTML;
+}
+
+function insertImageFromUrl() {
+  const url = String(window.prompt('Image URL') || '').trim();
+
+  if (!/^https?:\/\//i.test(url)) {
     return;
   }
 
-  const command = button.dataset.md;
-  const start = markdownEditorNode.selectionStart;
-  const end = markdownEditorNode.selectionEnd;
-  const selected = markdownEditorNode.value.slice(start, end);
-  const fallback = selected || commandLabel(command);
-  const replacement = formatMarkdown(command, fallback);
-
-  markdownEditorNode.setRangeText(replacement, start, end, 'select');
-  markdownEditorNode.focus();
-  editorStatusNode.textContent = '';
+  const range = quill.getSelection(true);
+  quill.insertEmbed(range.index, 'image', url, 'user');
+  quill.setSelection(range.index + 1, 0, 'silent');
 }
 
-function commandLabel(command) {
-  return {
-    heading: 'Heading',
-    bold: 'bold text',
-    italic: 'italic text',
-    quote: 'quoted text',
-    bullet: 'list item',
-    number: 'list item',
-    link: 'link text',
-    clear: ''
-  }[command] || '';
-}
+function updateEditorWordCount() {
+  const text = quill.getText().replace(/\s+/g, ' ').trim();
+  const count = text ? text.split(' ').length : 0;
 
-function formatMarkdown(command, value) {
-  const lines = value.split('\n');
-
-  if (command === 'heading') {
-    return lines.map((line) => line.startsWith('## ') ? line : `## ${line}`).join('\n');
-  }
-
-  if (command === 'bold') {
-    return `**${value}**`;
-  }
-
-  if (command === 'italic') {
-    return `*${value}*`;
-  }
-
-  if (command === 'quote') {
-    return lines.map((line) => line.startsWith('> ') ? line : `> ${line}`).join('\n');
-  }
-
-  if (command === 'bullet') {
-    return lines.map((line) => line.startsWith('- ') ? line : `- ${line}`).join('\n');
-  }
-
-  if (command === 'number') {
-    return lines.map((line, index) => /^\d+\. /.test(line) ? line : `${index + 1}. ${line}`).join('\n');
-  }
-
-  if (command === 'link') {
-    return `[${value}](https://)`;
-  }
-
-  return value
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/^>\s+/gm, '')
-    .replace(/^[-*]\s+/gm, '')
-    .replace(/^\d+\.\s+/gm, '')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/\*([^*]+)\*/g, '$1')
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1');
+  editorWordCountNode.textContent = count ? `${count} ${count === 1 ? 'word' : 'words'}` : '';
 }
 
 function metric(value, label) {
